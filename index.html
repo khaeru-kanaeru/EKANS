@@ -69,61 +69,102 @@
 
     <!-- Main App -->
     <div id="main-app" class="hidden h-full flex flex-col bg-[#f4f7fb] relative">
-        <header class="bg-white border-b shadow-sm z-20 pt-4 pb-2 px-6 shrink-0">
-            <div class="flex justify-between items-end mb-4">
-                <h1 id="header-title" class="text-2xl font-display font-black text-brand-blue uppercase tracking-wide">STATION MARKER DASHBOARD</h1>
-                <div class="flex items-center gap-4">
-                    <button onclick="toggleHistory()" class="bg-gray-100 hover:bg-gray-200 border text-gray-600 px-4 py-1.5 rounded-md text-xs font-bold shadow-sm flex items-center gap-2"><i class="fas fa-history text-brand-teal"></i> HISTORY</button>
-                    <div id="realtime-clock" class="text-xs font-bold text-gray-500 bg-gray-50 px-3 py-1.5 rounded-md border border-gray-100"></div>
-                    <button onclick="handleLogout()" class="bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 text-xs font-bold px-4 py-1.5 rounded-md transition border border-red-100"><i class="fas fa-power-off"></i> Keluar</button>
-                </div>
-            </div>
-            <div class="flex items-center gap-3 pb-2">
-                <div class="flex items-center border rounded-full px-1 py-0.5 bg-white text-[10px] shadow-sm">
-                    <span class="text-blue-500 font-bold px-2 py-1 uppercase" id="lbl-role">LINE</span>
-                    <span class="text-gray-700 font-bold bg-gray-100 rounded-full px-3 py-1" id="hdr-name">NAMA</span>
-                    <span class="text-orange-600 font-black bg-orange-50 rounded-full px-3 py-1 ml-1" id="hdr-shift">SHIFT -</span>
-                </div>
-                <div class="flex items-center border rounded-full px-1 py-0.5 bg-white text-[10px] shadow-sm border-brand-teal"><span class="text-brand-teal font-bold px-2 py-1 uppercase">STATION</span><span class="text-gray-700 font-black bg-teal-50 rounded-full px-3 py-1" id="hdr-section">STATION MARKER</span></div>
-                <div class="ml-auto flex items-center gap-2">
-                    <button id="btn-gsheet-sync" onclick="syncGsheetReadyItems(true)" class="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-200 text-[10px] font-black transition cursor-pointer" title="Klik untuk sinkronisasi ulang data Ready dari Google Sheets">
-                        <i id="gsheet-sync-icon" class="fas fa-table text-emerald-600"></i>
-                        <span id="gsheet-sync-text">GSHEET: SYNC...</span>
-                    </button>
-                    <button id="btn-stats" onclick="openStatsModal()" class="hidden bg-indigo-50 text-indigo-600 hover:bg-indigo-100 px-3 py-1 rounded-full text-[10px] font-black border border-indigo-200 transition"><i class="fas fa-chart-line mr-1"></i> STATISTIK</button>
-                    <div id="wh-presence-container" class="flex items-center gap-1.5 bg-gray-50 px-2 py-1 rounded-full border border-gray-200 ml-2">
-                        <span class="text-[9px] font-bold text-gray-500 uppercase tracking-wider mr-1">Gudang:</span>
-                        <div id="wh-online-dot" class="w-2 h-2 rounded-full bg-gray-400"></div>
-                        <span id="wh-online-text" class="text-gray-500 font-bold text-[10px] uppercase">OFFLINE</span>
+        <header class="bg-white border-b border-slate-200 z-20 px-6 py-2.5 shrink-0">
+            <div class="flex items-center justify-between gap-4 flex-wrap">
+                <!-- Kiri: Judul & Konteks User/Station Clean (Tanpa Pill Bertumpuk) -->
+                <div class="flex items-center gap-3 min-w-0 flex-wrap">
+                    <h1 id="header-title" class="text-lg font-display font-black text-brand-blue uppercase tracking-tight whitespace-nowrap shrink-0">STATION MARKER</h1>
+                    <span class="hidden sm:inline-block h-4 w-px bg-slate-200 shrink-0" aria-hidden="true"></span>
+                    <div class="flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400" id="lbl-role">LINE</span>
+                        <span class="font-bold text-slate-800" id="hdr-name">NAMA</span>
+                        <span class="text-orange-600 font-bold" id="hdr-shift">SHIFT -</span>
+                        <span class="text-slate-300" aria-hidden="true">·</span>
+                        <span class="font-bold text-brand-teal" id="hdr-section">STATION MARKER</span>
                     </div>
+                    <div id="wh-presence-container" class="flex items-center gap-1.5 pl-3 border-l border-slate-200 whitespace-nowrap">
+                        <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Gudang</span>
+                        <div id="wh-online-dot" class="w-2 h-2 rounded-full bg-gray-400"></div>
+                        <span id="wh-online-text" class="text-slate-500 font-bold text-[10px] uppercase">OFFLINE</span>
+                    </div>
+                </div>
+
+                <!-- Kanan: Aksi Utama & Utilitas Terorganisir -->
+                <div class="flex items-center gap-2 shrink-0">
+                    <!-- Unified GSheet Ready + Sync Button (Hilangkan Duplikasi) -->
+                    <div class="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50/70 overflow-hidden shadow-xs">
+                        <button id="btn-open-gsheet-page" type="button" onclick="toggleGsheetPage()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap">
+                            <i class="fas fa-table"></i>
+                            <span id="btn-gsheet-page-label">GSHEET READY</span>
+                            <span id="gsheet-page-ready-badge" class="font-mono tabular-nums bg-white/20 text-white text-[10px] font-black px-1.5 py-0.5 rounded">0</span>
+                        </button>
+                        <button id="btn-gsheet-sync" type="button" onclick="syncGsheetReadyItems(true)" class="px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer flex items-center justify-center border-l border-emerald-200/80" title="Sinkronisasi ulang data Google Sheets">
+                            <i id="gsheet-sync-icon" class="fas fa-sync-alt text-xs text-emerald-700"></i>
+                            <span id="gsheet-sync-text" class="sr-only">GSHEET: SYNC...</span>
+                        </button>
+                    </div>
+
+                    <button id="btn-stats" type="button" onclick="openStatsModal()" class="hidden text-indigo-600 hover:bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer">
+                        <i class="fas fa-chart-line mr-1"></i>Statistik
+                    </button>
+
+                    <button type="button" onclick="toggleHistory()" class="bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer">
+                        <i class="fas fa-history text-brand-teal"></i>
+                        <span>History</span>
+                    </button>
+
+                    <div id="realtime-clock" class="hidden md:block text-[11px] font-mono tabular-nums font-semibold text-slate-500 pl-2.5 ml-0.5 border-l border-slate-200 whitespace-nowrap"></div>
+
+                    <button type="button" onclick="handleLogout()" class="text-slate-500 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-100 text-xs font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer ml-0.5" title="Keluar">
+                        <i class="fas fa-power-off mr-1"></i>Keluar
+                    </button>
                 </div>
             </div>
         </header>
 
-        <div class="px-6 py-3 bg-white border-b flex justify-between items-center shadow-sm z-10 flex-wrap gap-2 shrink-0">
-            <div class="flex items-center gap-2"><i class="fas fa-list-ul text-blue-400"></i><span class="font-bold text-sm text-brand-blue">Active Queue</span><span id="queue-counter-badge" class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-0.5 rounded-full">0</span></div>
-            <div class="flex items-center gap-2">
-                <div class="flex items-center">
-                    <select id="filter-line" onchange="renderData()" class="border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-gray-50 cursor-pointer focus:outline-none"><option value="ALL">Semua Line</option><option value="Line Crimping">Line Crimping</option><option value="Line SMV">Line SMV</option><option value="Line Proto">Line Proto</option><option value="Line HA">Line HA</option></select>
-                    <!-- Tombol Grid Toggle untuk Leader -->
-                    <button id="btn-toggle-view" onclick="toggleLeaderView()" class="hidden border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-white hover:bg-gray-100 transition shadow-sm ml-1" title="Ubah Tampilan"><i class="fas fa-th-large text-brand-teal"></i></button>
-                </div>
-                <div id="filter-shift-container"><select id="filter-shift" onchange="renderData()" class="border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-gray-50 cursor-pointer focus:outline-none"><option value="ALL">Semua Shift</option><option value="A">SHIFT A</option><option value="B">SHIFT B</option></select></div>
-                <div>
-                    <select id="sort-date" onchange="renderData()" class="border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-gray-50 cursor-pointer focus:outline-none">
-                        <option value="asc">Terlama -> Terbaru</option>
-                        <option value="desc">Terbaru -> Terlama</option>
+        <div id="main-queue-toolbar" class="px-6 py-2.5 bg-slate-50/80 border-b border-slate-200 flex justify-between items-center z-10 flex-wrap gap-2 shrink-0">
+            <div class="flex items-center gap-2 shrink-0">
+                <i class="fas fa-list-ul text-brand-blue text-xs"></i>
+                <span class="font-bold text-sm text-slate-800 whitespace-nowrap">Active Queue</span>
+                <span id="queue-counter-badge" class="font-mono tabular-nums text-xs font-black text-brand-blue bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">0</span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <select id="filter-line" onchange="renderData()" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white cursor-pointer focus:outline-none focus:border-blue-400">
+                    <option value="ALL">Semua Line</option>
+                    <option value="Line Crimping">Line Crimping</option>
+                    <option value="Line SMV">Line SMV</option>
+                    <option value="Line Proto">Line Proto</option>
+                    <option value="Line HA">Line HA</option>
+                </select>
+                <div id="filter-shift-container">
+                    <select id="filter-shift" onchange="renderData()" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white cursor-pointer focus:outline-none focus:border-blue-400">
+                        <option value="ALL">Semua Shift</option>
+                        <option value="A">Shift A</option>
+                        <option value="B">Shift B</option>
                     </select>
                 </div>
-                <div class="relative ml-1"><i class="fas fa-search absolute left-3 top-2 text-gray-300 text-xs"></i><input type="text" id="search-input" onkeyup="renderData()" placeholder="CARI ANTRIAN..." class="pl-8 pr-4 py-1.5 border border-gray-200 rounded-full text-xs font-bold text-gray-700 w-52 bg-gray-50 uppercase focus:outline-none"></div>
-                <button id="btn-open-batch-modal" type="button" onclick="openBatchCloseModal()" class="bg-brand-teal hover:bg-teal-700 text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-1.5 ml-1 transition cursor-pointer whitespace-nowrap" title="Buka Modal Batch Closed (Selesai)">
-                    <i class="fas fa-tasks"></i>
-                    <span>BATCH SELESAI</span>
-                    <span id="batch-ready-badge" class="bg-white/25 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">0</span>
-                </button>
-                <div class="flex gap-2 ml-1">
-                    <button id="btn-new-kanban" onclick="routeNewKanban()" class="hidden bg-brand-blue hover:bg-blue-800 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-2"><i class="fas fa-plus"></i> NEW KANBAN</button>
+                <select id="sort-date" onchange="renderData()" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white cursor-pointer focus:outline-none focus:border-blue-400">
+                    <option value="asc">Terlama → Terbaru</option>
+                    <option value="desc">Terbaru → Terlama</option>
+                </select>
+                <div class="relative">
+                    <i class="fas fa-search absolute left-2.5 top-2 text-slate-400 text-xs"></i>
+                    <input type="text" id="search-input" onkeyup="renderData()" placeholder="Cari antrian..." class="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 w-44 sm:w-52 bg-white uppercase focus:outline-none focus:border-blue-400">
                 </div>
+                <!-- Tombol Grid Toggle untuk Leader -->
+                <button id="btn-toggle-view" type="button" onclick="toggleLeaderView()" class="hidden border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-600 bg-white hover:bg-slate-100 transition cursor-pointer" title="Ubah Tampilan List / Grid">
+                    <i class="fas fa-th-large text-brand-teal"></i>
+                </button>
+                <span class="hidden sm:inline-block h-5 w-px bg-slate-200 mx-0.5" aria-hidden="true"></span>
+                <button id="btn-open-batch-modal" type="button" onclick="openBatchCloseModal()" class="bg-brand-teal hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap" title="Buka Modal Batch Closed (Selesai)">
+                    <i class="fas fa-tasks"></i>
+                    <span>Batch Selesai</span>
+                    <span id="batch-ready-badge" class="font-mono tabular-nums bg-white/20 text-white text-[10px] font-black px-1.5 py-0.5 rounded">0</span>
+                </button>
+                <button id="btn-new-kanban" type="button" onclick="routeNewKanban()" class="hidden bg-brand-blue hover:bg-blue-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                    <i class="fas fa-plus"></i>
+                    <span>New Kanban</span>
+                </button>
             </div>
         </div>
 
@@ -204,6 +245,51 @@
                     <span id="ready-count" class="bg-green-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black shadow-sm">0</span>
                 </div>
                 <div id="supply-ready-container" class="flex-1 overflow-y-auto p-2 space-y-0 bg-[#f4f7fb]"></div>
+            </div>
+        </main>
+
+        <!-- Halaman Khusus Data GSheet (1 Tab/Step: READY di atas, CLOSED pudar di bawah, List Only) -->
+        <main id="dashboard-gsheet" class="hidden flex-1 overflow-hidden flex flex-col z-0 bg-[#f4f7fb] w-full">
+            <div class="px-6 py-3 bg-white border-b flex justify-between items-center shadow-sm z-10 flex-wrap gap-2 shrink-0">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <button type="button" onclick="toggleGsheetPage(false)" class="bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-700 px-3.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1.5 transition cursor-pointer">
+                        <i class="fas fa-arrow-left"></i>
+                        <span>Kembali ke Kanban</span>
+                    </button>
+                    <div class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-full">
+                        <i class="fas fa-check-circle text-emerald-600"></i>
+                        <span class="font-bold text-xs text-emerald-800 uppercase tracking-wide">READY</span>
+                        <span id="gsheet-only-ready-badge" class="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.2 rounded-full">0</span>
+                        <span class="text-gray-300">|</span>
+                        <span class="font-bold text-xs text-gray-500 uppercase tracking-wide">CLOSED</span>
+                        <span id="gsheet-only-closed-badge" class="bg-gray-400 text-white text-[10px] font-black px-2 py-0.2 rounded-full">0</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <select id="gsheet-filter-line" onchange="renderGsheetPage()" class="border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-gray-50 cursor-pointer focus:outline-none">
+                        <option value="ALL">Semua Line</option>
+                        <option value="Line Crimping">Line Crimping</option>
+                        <option value="Line SMV">Line SMV</option>
+                        <option value="Line Proto">Line Proto</option>
+                        <option value="Line HA">Line HA</option>
+                    </select>
+                    <select id="gsheet-sort-date" onchange="renderGsheetPage()" class="border border-gray-200 rounded-full px-3 py-1.5 text-xs font-bold text-gray-600 bg-gray-50 cursor-pointer focus:outline-none">
+                        <option value="desc">Terbaru -> Terlama</option>
+                        <option value="asc">Terlama -> Terbaru</option>
+                    </select>
+                    <div class="relative">
+                        <i class="fas fa-search absolute left-3 top-2 text-gray-300 text-xs"></i>
+                        <input type="text" id="gsheet-search-input" oninput="renderGsheetPage()" placeholder="CARI ASSY / NO BOX..." class="pl-8 pr-4 py-1.5 border border-gray-200 rounded-full text-xs font-bold text-gray-700 w-56 bg-gray-50 uppercase focus:outline-none">
+                    </div>
+                    <button id="btn-gsheet-batch-close" type="button" onclick="openBatchCloseModal()" class="bg-brand-teal hover:bg-teal-700 text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap" title="Buka Modal Batch Closed (Selesai) untuk GSheet Ready">
+                        <i class="fas fa-tasks"></i>
+                        <span>BATCH SELESAI</span>
+                        <span id="gsheet-batch-ready-badge" class="bg-white/25 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">0</span>
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-y-auto p-3 pb-10">
+                <div id="gsheet-list-container" class="flex flex-col gap-2"></div>
             </div>
         </main>
     </div>

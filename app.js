@@ -68,6 +68,7 @@ let isHistoryOpen = false;
 let cancelTargetId = null;
 let currentStatTab = 'ALL';
 let isLeaderGridView = false;
+let isGsheetPageOpen = false;
 
 let whPresenceInterval = null;
 let cachedHistoryBuckets = {};
@@ -84,6 +85,7 @@ let completedGsheetSerials = {};
 let gsheetMetaMap = {};
 let gsheetRawReadyRows = [];
 let gsheetReadyRequests = [];
+let gsheetClosedRequests = [];
 let gsheetPollInterval = null;
 let gsheetSyncSeq = 0;
 let isFirstGsheetLoad = true;
@@ -100,7 +102,7 @@ let lastGsheetDiag = {
 
 // Indeks kolom fallback (0-based) jika sheet tidak memiliki baris header:
 // B=1, E=4, G=6, H=7, K=10, L=11, Y=24 (Closed Process Date),
-// AC=28 (TGL PRINT), AG=32 (PIC), AI=34 (STATUS MARKER), AJ=35 (No BOX)
+// AC=28 (TGL PRINT), AD=29 (MARKER PP / MRKER PP), AG=32 (PIC), AI=34 (STATUS MARKER), AJ=35 (No BOX)
 const GSHEET_COL_INDEX = {
     B: 1,
     E: 4,
@@ -110,6 +112,7 @@ const GSHEET_COL_INDEX = {
     L: 11,
     Y: 24,
     AC: 28,
+    AD: 29,
     AF: 31,
     AG: 32,
     AH: 33,
@@ -126,6 +129,7 @@ const DEFAULT_FALLBACK_COL_MAP = {
     lot: GSHEET_COL_INDEX.L,
     closedDate: GSHEET_COL_INDEX.Y,
     tglPrint: GSHEET_COL_INDEX.AC,
+    markerPP: GSHEET_COL_INDEX.AD,
     pic: GSHEET_COL_INDEX.AG,
     status: GSHEET_COL_INDEX.AI,
     noBox: GSHEET_COL_INDEX.AJ
@@ -226,6 +230,12 @@ function scoreHeaderForField(field, rawHeader) {
             if (h === 'PRINT' || h === 'WAKTU PRINT') return 55;
             return 0;
 
+        case 'markerPP':
+            if (h === 'MARKER PP' || h === 'MRKER PP' || h === 'MARKER_PP' || h === 'MRKER_PP' || h === 'MARKERPP' || h === 'MRKERPP') return 100;
+            if (h.includes('MARKER PP') || h.includes('MRKER PP') || h.includes('MARKER_PP') || h.includes('MRKER_PP')) return 95;
+            if (/\b(MARKER|MRKER)\s*PP\b/.test(h)) return 90;
+            return 0;
+
         default:
             return 0;
     }
@@ -250,7 +260,7 @@ function countStatusHitsInColumn(rowCount, getCellAt, colIdx, startRow = 0) {
 }
 
 function matchHeaderCandidate(headerCells, dataProbe = null) {
-    const fields = ['status', 'pic', 'noBox', 'serialWO', 'assy', 'qty', 'wp', 'line', 'lot', 'closedDate', 'tglPrint'];
+    const fields = ['status', 'pic', 'noBox', 'serialWO', 'assy', 'qty', 'wp', 'line', 'lot', 'closedDate', 'tglPrint', 'markerPP'];
     const map = {};
     const scores = {};
     let totalScore = 0;
@@ -374,6 +384,10 @@ function finalizeColumnMap(detectedMap, dataProbe, colLetterLookup) {
         }
     }
 
+    if (finalMap.markerPP === undefined && finalMap.tglPrint !== undefined) {
+        finalMap.markerPP = finalMap.tglPrint + 1;
+    }
+
     // Isi sisa kolom yang belum terdeteksi menggunakan fallback default
     Object.keys(DEFAULT_FALLBACK_COL_MAP).forEach(field => {
         if (finalMap[field] === undefined) {
@@ -391,10 +405,11 @@ function finalizeColumnMap(detectedMap, dataProbe, colLetterLookup) {
         assy: getLabel(finalMap.assy),
         noBox: getLabel(finalMap.noBox),
         tglPrint: getLabel(finalMap.tglPrint),
+        markerPP: getLabel(finalMap.markerPP),
         pic: getLabel(finalMap.pic),
         status: getLabel(finalMap.status)
     };
-    const summary = `Status:${colLetters.status} | PIC:${colLetters.pic} | Tgl Print:${colLetters.tglPrint} | Box:${colLetters.noBox} | Assy:${colLetters.assy}`;
+    const summary = `Status:${colLetters.status} | MarkerPP:${colLetters.markerPP} | PIC:${colLetters.pic} | Tgl Print:${colLetters.tglPrint} | Box:${colLetters.noBox} | Assy:${colLetters.assy}`;
     return { colMap: finalMap, colLetters, summary };
 }
 
@@ -500,7 +515,7 @@ function detectColumnMapFromGvizTable(table) {
 
     // Pastikan jika ada field yang jatuh ke default index, cocokkan dengan colIdToPos jika tersedia
     const defaultLetters = {
-        serialWO: 'B', assy: 'E', qty: 'G', wp: 'H', line: 'K', lot: 'L', closedDate: 'Y', tglPrint: 'AC'
+        serialWO: 'B', assy: 'E', qty: 'G', wp: 'H', line: 'K', lot: 'L', closedDate: 'Y', tglPrint: 'AC', markerPP: 'AD'
     };
     Object.keys(defaultLetters).forEach(field => {
         if (mergedMap[field] === undefined && colIdToPos[defaultLetters[field]] !== undefined) {
@@ -514,10 +529,11 @@ function detectColumnMapFromGvizTable(table) {
         assy: getLabel(finalized.colMap.assy),
         noBox: getLabel(finalized.colMap.noBox),
         tglPrint: getLabel(finalized.colMap.tglPrint),
+        markerPP: getLabel(finalized.colMap.markerPP),
         pic: getLabel(finalized.colMap.pic),
         status: getLabel(finalized.colMap.status)
     };
-    finalized.summary = `Status:${finalized.colLetters.status} | PIC:${finalized.colLetters.pic} | Tgl Print:${finalized.colLetters.tglPrint} | Box:${finalized.colLetters.noBox} | Assy:${finalized.colLetters.assy}`;
+    finalized.summary = `Status:${finalized.colLetters.status} | MarkerPP:${finalized.colLetters.markerPP} | PIC:${finalized.colLetters.pic} | Tgl Print:${finalized.colLetters.tglPrint} | Box:${finalized.colLetters.noBox} | Assy:${finalized.colLetters.assy}`;
 
     return { ...finalized, headerRowIdx, startRow };
 }
@@ -882,9 +898,22 @@ function extractGsheetFromUrl(rawInput) {
     return null;
 }
 
+function hasValidMarkerPPValue(rawCell) {
+    const text = getCellText(rawCell).trim();
+    if (!text) return false;
+    const upper = text.toUpperCase();
+    if (upper === '-' || upper === '—' || upper === 'N/A' || upper === '#N/A' || upper === 'NULL' || upper === 'NONE') return false;
+    if (/^0+([.,]0+)?$/.test(text)) return false;
+    return true;
+}
+
 function buildParsedReadyRow(fields, idx, colLetters = null) {
     const statusMarker = getCellText(fields.status);
     if (!isStatusReady(statusMarker)) return null;
+
+    // Hanya ambil baris yang memiliki value valid di kolom Marker PP (termasuk MRKER PP sebelum diperbaiki)
+    if (!hasValidMarkerPPValue(fields.markerPP)) return null;
+    const markerPP = getCellText(fields.markerPP);
 
     const serialWO = getCellText(fields.serialWO).toUpperCase();
     const rawAssy = getCellText(fields.assy).toUpperCase();
@@ -919,6 +948,7 @@ function buildParsedReadyRow(fields, idx, colLetters = null) {
         rawLine,
         line: mappedLine,
         lot,
+        markerPP,
         tglPrintTs: tglPrintObj.ts,
         tglPrintLabel: tglPrintObj.label,
         hasTglPrint: !!tglPrintObj.hasExplicitDate,
@@ -929,6 +959,7 @@ function buildParsedReadyRow(fields, idx, colLetters = null) {
             assy: 'E',
             noBox: 'AJ',
             tglPrint: 'AC',
+            markerPP: 'AD',
             pic: 'AG',
             status: 'AI'
         }
@@ -958,6 +989,7 @@ function extractRowsFromGvizTable(table) {
             lot: pick(c, 'lot'),
             closedDate: pick(c, 'closedDate'),
             tglPrint: pick(c, 'tglPrint'),
+            markerPP: pick(c, 'markerPP'),
             pic: pick(c, 'pic'),
             status: pick(c, 'status'),
             noBox: pick(c, 'noBox')
@@ -992,6 +1024,7 @@ function extractRowsFromMatrix(matrix) {
             lot: pick(row, 'lot'),
             closedDate: pick(row, 'closedDate'),
             tglPrint: pick(row, 'tglPrint'),
+            markerPP: pick(row, 'markerPP'),
             pic: pick(row, 'pic'),
             status: pick(row, 'status'),
             noBox: pick(row, 'noBox')
@@ -1034,6 +1067,7 @@ function extractRowsFromAppsScriptJson(json) {
             lot: getVal('lot', 'Lot', 'LOT', 'L'),
             closedDate: getVal('closedDate', 'Closed Process Date', 'Y'),
             tglPrint: getVal('tglPrint', 'TGL PRINT', 'Tgl Print', 'AC'),
+            markerPP: getVal('markerPP', 'MARKER PP', 'MRKER PP', 'Marker PP', 'AD'),
             pic: getVal('pic', 'PIC', 'PIC MARKER', 'PIC WH', 'AG', 'AF'),
             status: getVal('status', 'STATUS MARKER', 'Status Marker', 'AI', 'AH'),
             noBox: getVal('noBox', 'No BOX', 'NO BOX', 'BOX', 'AJ', 'AI')
@@ -1191,21 +1225,22 @@ function setGsheetStatusUI(state, labelText) {
     const btn = document.getElementById('btn-gsheet-sync');
 
     if (txt && labelText !== undefined) txt.textContent = labelText;
+    if (btn && labelText) btn.title = `${labelText} — Klik untuk sinkronisasi ulang Google Sheets`;
 
     if (state === 'syncing') {
-        if (icon) icon.className = 'fas fa-sync fa-spin text-emerald-600';
+        if (icon) icon.className = 'fas fa-sync-alt fa-spin text-xs text-emerald-700';
     } else if (state === 'ok') {
-        if (icon) icon.className = 'fas fa-table text-emerald-600';
-        if (btn) btn.className = 'flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-200 text-[10px] font-black transition cursor-pointer';
+        if (icon) icon.className = 'fas fa-sync-alt text-xs text-emerald-700';
+        if (btn) btn.className = 'px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer flex items-center justify-center border-l border-emerald-200/80';
     } else if (state === 'warn') {
-        if (icon) icon.className = 'fas fa-exclamation-circle text-orange-500';
-        if (btn) btn.className = 'flex items-center gap-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 px-2.5 py-1 rounded-full border border-orange-200 text-[10px] font-black transition cursor-pointer';
+        if (icon) icon.className = 'fas fa-exclamation-circle text-xs text-orange-600';
+        if (btn) btn.className = 'px-2.5 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 transition cursor-pointer flex items-center justify-center border-l border-orange-200';
     } else if (state === 'locked') {
-        if (icon) icon.className = 'fas fa-lock text-red-500';
-        if (btn) btn.className = 'flex items-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 rounded-full border border-red-200 text-[10px] font-black transition cursor-pointer';
+        if (icon) icon.className = 'fas fa-lock text-xs text-red-600';
+        if (btn) btn.className = 'px-2.5 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer flex items-center justify-center border-l border-red-200';
     } else {
-        if (icon) icon.className = 'fas fa-exclamation-triangle text-red-500';
-        if (btn) btn.className = 'flex items-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 rounded-full border border-red-200 text-[10px] font-black transition cursor-pointer';
+        if (icon) icon.className = 'fas fa-exclamation-triangle text-xs text-red-600';
+        if (btn) btn.className = 'px-2.5 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer flex items-center justify-center border-l border-red-200';
     }
 }
 
@@ -1322,17 +1357,7 @@ async function syncGsheetReadyItems(isManual = false) {
         const gid = String(cfg.gid ?? '0').trim();
         if (!sheetId) throw new Error('EMPTY_SHEET_ID');
 
-        // Tahap 1: GViz Full CSV (membaca semua kolom & auto-deteksi header STATUS MARKER / PIC / No BOX)
-        try {
-            const csvRes = await fetchGsheetViaGvizCsv(sheetId, gid);
-            if (mySeq !== gsheetSyncSeq) return;
-            applyParsedGsheetResult({ method: 'GViz CSV', ...csvRes }, isManual);
-            return;
-        } catch (err) {
-            recordErr('GVizCSV', err);
-        }
-
-        // Tahap 2: Export CSV langsung dari Google Sheets
+        // Tahap 1: Export CSV langsung dari Google Sheets (membaca seluruh baris tanpa terpotong filter view)
         try {
             const expRes = await fetchGsheetViaExportCsv(sheetId, gid);
             if (mySeq !== gsheetSyncSeq) return;
@@ -1340,6 +1365,16 @@ async function syncGsheetReadyItems(isManual = false) {
             return;
         } catch (err) {
             recordErr('ExportCSV', err);
+        }
+
+        // Tahap 2: GViz Full CSV (cadangan jika Export CSV diblokir)
+        try {
+            const csvRes = await fetchGsheetViaGvizCsv(sheetId, gid);
+            if (mySeq !== gsheetSyncSeq) return;
+            applyParsedGsheetResult({ method: 'GViz CSV', ...csvRes }, isManual);
+            return;
+        } catch (err) {
+            recordErr('GVizCSV', err);
         }
 
         // Tahap 3: GViz Unfiltered JSON (auto-deteksi dari metadata cols[].label & baris header)
@@ -1472,7 +1507,9 @@ function rebuildGsheetRequests() {
             gsheetLegacySafeKey: row.legacySafeKey,
             noBox: row.noBox || '-',
             tglPrintLabel: row.tglPrintLabel,
+            tglPrintTs: row.tglPrintTs,
             hasTglPrint: !!row.hasTglPrint,
+            markerPP: row.markerPP || '',
             colLetters: row.colLetters || null,
             rawLine: row.rawLine,
             systemType: 'STATION MARKER',
@@ -1514,6 +1551,8 @@ function rebuildGsheetRequests() {
     knownGsheetSerials = new Set(gsheetRawReadyRows.map(r => r.safeKey));
     isFirstGsheetLoad = false;
     gsheetReadyRequests = activeGsheet;
+    rebuildGsheetClosedRequests();
+    updateGsheetPageBadges();
 
     const txt = document.getElementById('gsheet-sync-text');
     if (
@@ -1533,10 +1572,419 @@ function rebuildGsheetRequests() {
     }
 }
 
+function getStoredLocalHistoryIndex() {
+    const map = new Map();
+    const register = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(r => {
+            if (!r || !r.isFromGsheet) return;
+            if (r.gsheetSafeKey) map.set(r.gsheetSafeKey, r);
+            if (r.id) map.set(r.id, r);
+        });
+    };
+    register(loadedHistoryData);
+    Object.values(cachedHistoryBuckets || {}).forEach(register);
+    try {
+        const all = JSON.parse(localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY) || '{}') || {};
+        Object.values(all).forEach(register);
+    } catch (e) {}
+    return map;
+}
+
+function rebuildGsheetClosedRequests() {
+    const rawByKey = new Map();
+    (gsheetRawReadyRows || []).forEach(row => {
+        if (row.safeKey) rawByKey.set(row.safeKey, row);
+        if (row.legacySafeKey && !rawByKey.has(row.legacySafeKey)) rawByKey.set(row.legacySafeKey, row);
+    });
+    const histIndex = getStoredLocalHistoryIndex();
+    const byId = new Map();
+
+    Object.keys(completedGsheetSerials || {}).forEach(key => {
+        const entry = completedGsheetSerials[key];
+        if (!entry || typeof entry !== 'object') return;
+        const safeKey = entry.gsheetSafeKey || key;
+        const histMatch = histIndex.get(safeKey) || histIndex.get(entry.id || ('GS-' + safeKey)) || null;
+        const rawMatch = rawByKey.get(safeKey) || (entry.serialWO ? rawByKey.get(sanitizeFirebaseKey(entry.serialWO)) : null) || null;
+        const histItem = (histMatch && Array.isArray(histMatch.items) && histMatch.items[0]) ? histMatch.items[0] : {};
+
+        const reqId = entry.id || (histMatch && histMatch.id) || ('GS-' + safeKey);
+        const noBox = entry.noBox || (histMatch && histMatch.noBox) || (rawMatch && rawMatch.noBox) || '-';
+        const displayId = entry.displayId || (histMatch && histMatch.displayId) || (noBox && noBox !== '-' ? (/^BOX\b/i.test(noBox) ? noBox : `BOX: ${noBox}`) : 'BOX: -');
+        const assy = entry.assy || histItem.assy || (rawMatch && rawMatch.assy) || entry.serialWO || key;
+        const wp = entry.wp || histItem.wp || (rawMatch && rawMatch.wp) || '-';
+        const qty = (entry.qty !== undefined && entry.qty !== null) ? entry.qty : (histItem.qty !== undefined ? histItem.qty : (rawMatch ? rawMatch.qty : 0));
+        const lot = entry.lot || histItem.lot || (rawMatch && rawMatch.lot) || '';
+        const line = entry.line || histItem.line || (rawMatch && rawMatch.line) || 'Line Crimping';
+        const rawLine = entry.rawLine || (histMatch && histMatch.rawLine) || (rawMatch && rawMatch.rawLine) || '';
+        const tglPrintLabel = entry.tglPrintLabel || (histMatch && histMatch.tglPrintLabel) || (rawMatch && rawMatch.tglPrintLabel) || '-';
+        const finishedAt = Number(entry.timeFinished || (histMatch && histMatch.timeFinished) || Date.now());
+        const tglPrintTs = Number(entry.tglPrintTs || (histMatch && histMatch.timestamp) || (rawMatch && rawMatch.tglPrintTs) || finishedAt);
+        const serialWO = entry.serialWO || (histMatch && histMatch.gsheetSerial) || (rawMatch && rawMatch.serialWO) || key;
+        const supplierBy = entry.supplierBy || (histMatch && histMatch.supplierBy) || (rawMatch && rawMatch.picWh) || '-';
+        const markerPP = entry.markerPP || (histMatch && histMatch.markerPP) || (rawMatch && rawMatch.markerPP) || '';
+        const noteText = (histItem && histItem.note) || `GSheet Auto-Ready | Serial WO: ${serialWO} | No Box: ${noBox || '-'} | Tgl Print: ${tglPrintLabel}`;
+
+        const closedReq = {
+            id: reqId,
+            displayId,
+            isFromGsheet: true,
+            gsheetSerial: serialWO,
+            gsheetSafeKey: safeKey,
+            gsheetLegacySafeKey: entry.gsheetLegacySafeKey || (histMatch && histMatch.gsheetLegacySafeKey) || sanitizeFirebaseKey(serialWO),
+            noBox,
+            tglPrintLabel,
+            tglPrintTs,
+            hasTglPrint: !!(entry.hasTglPrint || (histMatch && histMatch.hasTglPrint) || (rawMatch && rawMatch.hasTglPrint)),
+            markerPP,
+            colLetters: entry.colLetters || (histMatch && histMatch.colLetters) || (rawMatch && rawMatch.colLetters) || null,
+            rawLine,
+            systemType: 'STATION MARKER',
+            shift: '-',
+            type: 'ALL',
+            urgent: false,
+            items: [{
+                assy,
+                wp,
+                qty,
+                lot,
+                line,
+                note: noteText,
+                pic: supplierBy,
+                type: 'ALL',
+                typeMarker: entry.typeMarker || histItem.typeMarker || 'Wire',
+                urgent: false
+            }],
+            status: STATUS_FINISHED,
+            step: 4,
+            timestamp: tglPrintTs,
+            timeAccepted: tglPrintTs,
+            timeReady: tglPrintTs,
+            timeFinished: finishedAt,
+            pickedBy: entry.pickedBy || (histMatch && histMatch.pickedBy) || '-',
+            finishedBy: supplierBy,
+            requestedBy: 'GSHEET',
+            supplierBy,
+            requestedStation: 'STATION MARKER',
+            messages: (histMatch && Array.isArray(histMatch.messages)) ? histMatch.messages : []
+        };
+
+        const existing = byId.get(reqId);
+        if (!existing || closedReq.timeFinished >= existing.timeFinished) {
+            byId.set(reqId, closedReq);
+        }
+    });
+
+    gsheetClosedRequests = Array.from(byId.values());
+}
+
 function getAllActiveRequests() {
-    const manualReqs = (db.requests || []).filter(r => r.systemType === currentUser.section && r.status !== STATUS_FINISHED);
-    const gsheetReqs = currentUser.section === 'STATION MARKER' ? gsheetReadyRequests : [];
-    return [...manualReqs, ...gsheetReqs];
+    return (db.requests || []).filter(r => r.systemType === currentUser.section && r.status !== STATUS_FINISHED);
+}
+
+function updateGsheetPageBadges() {
+    const readyCount = gsheetReadyRequests.length;
+    const closedCount = gsheetClosedRequests.length;
+
+    const headerBadge = document.getElementById('gsheet-page-ready-badge');
+    if (headerBadge) headerBadge.textContent = readyCount;
+
+    const onlyReadyBadge = document.getElementById('gsheet-only-ready-badge');
+    if (onlyReadyBadge) onlyReadyBadge.textContent = readyCount;
+
+    const onlyClosedBadge = document.getElementById('gsheet-only-closed-badge');
+    if (onlyClosedBadge) onlyClosedBadge.textContent = closedCount;
+
+    const gsBatchBadge = document.getElementById('gsheet-batch-ready-badge');
+    if (gsBatchBadge) gsBatchBadge.textContent = readyCount;
+
+    const pageBtn = document.getElementById('btn-open-gsheet-page');
+    const pageLbl = document.getElementById('btn-gsheet-page-label');
+    if (pageBtn && pageLbl) {
+        if (isGsheetPageOpen) {
+            pageBtn.className = 'bg-brand-blue hover:bg-blue-800 text-white px-3 py-1.5 text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap';
+            pageLbl.textContent = 'KEMBALI KE KANBAN';
+        } else {
+            pageBtn.className = 'bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap';
+            pageLbl.textContent = 'GSHEET READY';
+        }
+    }
+}
+
+function toggleGsheetPage(forceState) {
+    if (!currentUser) return;
+    const nextState = (typeof forceState === 'boolean') ? forceState : !isGsheetPageOpen;
+    if (isHistoryOpen) {
+        toggleHistory();
+    }
+    isGsheetPageOpen = nextState;
+
+    const mainToolbar = document.getElementById('main-queue-toolbar');
+    const leaderDash = document.getElementById('dashboard-leader');
+    const whDash = document.getElementById('dashboard-warehouse');
+    const gsDash = document.getElementById('dashboard-gsheet');
+
+    if (isGsheetPageOpen) {
+        if (mainToolbar) mainToolbar.classList.add('hidden');
+        if (leaderDash) leaderDash.classList.add('hidden');
+        if (whDash) whDash.classList.add('hidden');
+        if (gsDash) gsDash.classList.remove('hidden');
+        rebuildGsheetClosedRequests();
+        renderGsheetPage();
+    } else {
+        if (gsDash) gsDash.classList.add('hidden');
+        if (mainToolbar) mainToolbar.classList.remove('hidden');
+        if (currentUser.role === 'leader') {
+            if (leaderDash) leaderDash.classList.remove('hidden');
+            if (whDash) whDash.classList.add('hidden');
+        } else {
+            if (leaderDash) leaderDash.classList.add('hidden');
+            if (whDash) whDash.classList.remove('hidden');
+        }
+        renderData();
+    }
+    updateGsheetPageBadges();
+    updateBatchToolbarUI();
+}
+
+function filterGsheetListItems(list) {
+    const searchVal = (document.getElementById('gsheet-search-input')?.value || '').trim().toLowerCase();
+    const lineFilter = document.getElementById('gsheet-filter-line')?.value || 'ALL';
+
+    return (list || []).filter(req => {
+        const matchLine = lineFilter === 'ALL' ? true : req.items.some(i => i.line === lineFilter);
+        const matchSearch = !searchVal
+            || req.items.some(i => (i.assy || i.item || '').toLowerCase().includes(searchVal) || (i.wp || '').toLowerCase().includes(searchVal))
+            || (req.displayId && req.displayId.toLowerCase().includes(searchVal))
+            || (req.gsheetSerial && req.gsheetSerial.toLowerCase().includes(searchVal))
+            || (req.noBox && req.noBox.toLowerCase().includes(searchVal))
+            || (req.tglPrintLabel && req.tglPrintLabel.toLowerCase().includes(searchVal))
+            || (req.pickedBy && req.pickedBy.toLowerCase().includes(searchVal))
+            || (req.supplierBy && req.supplierBy.toLowerCase().includes(searchVal));
+        return matchLine && matchSearch;
+    });
+}
+
+function generateGsheetListCardHTML(req, isClosed) {
+    const item = req.items[0] || {};
+    const safeId = String(req.id || '').replace(/'/g, "\\'");
+    const finishedTs = Number(req.timeFinished || req.timestamp || 0);
+    const totalQty = item.qty || 0;
+    const finishedDateLabel = isClosed && req.timeFinished
+        ? `${new Date(req.timeFinished).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} • ${new Date(req.timeFinished).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '';
+
+    if (isClosed) {
+        return `
+        <div onclick="showDetailModal('${safeId}')" oncontextmenu="handleHistoryRightClick(event, '${safeId}', ${finishedTs})" title="Klik kiri untuk detail • Klik kanan untuk Undo Closed" class="cursor-pointer rounded-lg border border-gray-200 bg-gray-100/80 opacity-65 hover:opacity-95 p-2.5 flex flex-row items-stretch gap-3 transition relative min-h-[70px]">
+            <div class="flex-1 flex items-center pr-2 min-w-0">
+                <div class="text-center mr-3 w-28 shrink-0 flex flex-col items-center justify-center p-1.5 rounded border border-gray-300 bg-gray-200/80 text-gray-500">
+                    <div class="text-[7px] font-black uppercase bg-gray-500 text-white px-1.5 py-0.5 rounded-full mb-1 tracking-wider flex items-center gap-1"><i class="fas fa-check"></i> CLOSED</div>
+                    <div class="text-[7px] font-bold uppercase opacity-75 leading-none">NO BOX</div>
+                    <div class="font-display font-black text-[11px] leading-tight break-words text-gray-600 mt-0.5 w-full">${req.noBox || '-'}</div>
+                </div>
+                <div class="flex-1 pl-3 border-l-2 border-gray-200 overflow-hidden">
+                    <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                        <span class="font-display font-black text-base text-gray-600 uppercase leading-none line-through decoration-gray-400/70">${item.assy || '-'}</span>
+                        <span class="bg-gray-500 text-white px-2 py-0.5 rounded text-[10px] font-black uppercase">WP: ${item.wp || '-'}</span>
+                        <span class="bg-gray-400 text-white px-2 py-0.5 rounded text-[10px] font-black">QTY: ${totalQty}</span>
+                        ${item.lot ? `<span class="bg-gray-400 text-white px-2 py-0.5 rounded text-[10px] font-black">${item.lot}</span>` : ''}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border border-gray-300 bg-gray-200 text-gray-600">${item.line || '-'}</span>
+                        <span title="Tanggal Print (GSheet)" class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border bg-gray-200 text-gray-600 border-gray-300"><i class="fas fa-print mr-1"></i>TGL PRINT: ${req.tglPrintLabel || '-'}</span>
+                        <span class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border bg-gray-200 text-gray-700 border-gray-300"><i class="fas fa-clock mr-1"></i>CLOSED: ${finishedDateLabel}</span>
+                        <span class="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded border border-gray-300 uppercase text-[8px] font-bold truncate max-w-[140px]"><i class="fas fa-hand-holding mr-1"></i>AMBIL: ${req.pickedBy || '-'}</span>
+                        <span class="bg-gray-200 text-gray-500 px-1.5 py-0.5 rounded border border-gray-300 uppercase text-[8px] font-bold truncate max-w-[110px]"><i class="fas fa-user mr-1"></i>WH: ${req.supplierBy || '-'}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="w-24 shrink-0 pl-2 border-l border-gray-200 flex flex-col items-center justify-center text-gray-500">
+                <i class="fas fa-check-circle text-lg text-gray-400 mb-0.5"></i>
+                <span class="text-[9px] font-black uppercase tracking-wider">CLOSED</span>
+                <span class="text-[8px] font-bold text-gray-400 truncate max-w-full">${req.pickedBy || '-'}</span>
+            </div>
+        </div>`;
+    }
+
+    const isUrgent = !!req.urgent;
+    return `
+    <div onclick="showDetailModal('${safeId}')" class="cursor-pointer rounded-lg shadow-sm border border-emerald-300 bg-white p-2.5 flex flex-row items-stretch gap-3 hover:shadow-md hover:border-emerald-500 transition relative min-h-[75px]">
+        ${isUrgent ? '<div class="absolute top-0 left-0 bg-red-500 text-white text-[8px] font-bold px-2 py-0.5 rounded-br-lg rounded-tl-lg blink-urgent uppercase z-10">URGENT</div>' : ''}
+        <div class="flex-1 flex items-center pr-2 min-w-0 ${isUrgent ? 'pt-3' : ''}">
+            <div class="text-center mr-3 w-28 shrink-0 flex flex-col items-center justify-center p-1.5 rounded border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-sm">
+                <div class="text-[7px] font-black uppercase bg-emerald-600 text-white px-1.5 py-0.5 rounded-full mb-1 tracking-wider flex items-center gap-1"><i class="fas fa-table"></i> READY</div>
+                <div class="text-[7px] font-bold uppercase opacity-75 leading-none">NO BOX</div>
+                <div class="font-display font-black text-[11px] leading-tight break-words text-emerald-900 mt-0.5 w-full">${req.noBox || '-'}</div>
+            </div>
+            <div class="flex-1 pl-3 border-l-2 border-emerald-100 overflow-hidden">
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span class="font-display font-black text-lg text-gray-800 uppercase leading-none">${item.assy || '-'}</span>
+                    <span class="bg-gray-800 text-white px-2 py-0.5 rounded text-[10px] font-black uppercase shadow-sm">WP: ${item.wp || '-'}</span>
+                    <span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-sm">QTY: ${totalQty}</span>
+                    ${item.lot ? `<span class="bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-black shadow-sm">${item.lot}</span>` : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border ${getLineColor(item.line)}">${item.line || '-'}</span>
+                    <span title="Tanggal Print (GSheet)" class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border bg-emerald-100 text-emerald-800 border-emerald-200"><i class="fas fa-print mr-1"></i>TGL PRINT: ${req.tglPrintLabel || '-'}</span>
+                    ${req.markerPP ? `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded uppercase border bg-sky-50 text-sky-700 border-sky-200">PP: ${req.markerPP}</span>` : ''}
+                    <span class="bg-teal-50 text-brand-teal px-1.5 py-0.5 rounded border border-teal-200 uppercase text-[8px] font-bold truncate max-w-[110px]"><i class="fas fa-user mr-1"></i>WH: ${req.supplierBy || '-'}</span>
+                </div>
+            </div>
+        </div>
+        <div class="shrink-0 border-l-2 border-emerald-100 pl-3 pr-1 flex items-center justify-center">
+            <div class="w-[120px] flex flex-col items-center justify-center py-2 px-1 rounded-md bg-green-50 border border-green-200 text-green-700 shadow-sm">
+                <span class="timer-segment font-black text-[11px] whitespace-nowrap leading-tight px-1" data-start="${req.timeReady || req.timestamp || ''}" data-end="" data-days="false">00:00:00</span>
+                <span class="text-[9px] uppercase tracking-wider font-bold mt-1">Ready</span>
+            </div>
+        </div>
+        <div class="w-20 shrink-0 pl-1 flex justify-center py-0.5">
+            <button type="button" onclick="event.stopPropagation(); openFinishModal('${safeId}')" class="w-full h-full flex flex-col items-center justify-center bg-brand-teal hover:bg-teal-700 text-white text-[10px] font-bold rounded-lg uppercase shadow-md p-1 cursor-pointer">
+                <i class="fas fa-check-double text-lg mb-1"></i>Selesai
+            </button>
+        </div>
+    </div>`;
+}
+
+function renderGsheetPage() {
+    const container = document.getElementById('gsheet-list-container');
+    if (!container) return;
+
+    const sortDir = document.getElementById('gsheet-sort-date')?.value || 'desc';
+    const readyList = filterGsheetListItems(gsheetReadyRequests);
+    const closedList = filterGsheetListItems(gsheetClosedRequests);
+
+    readyList.sort((a, b) => {
+        if (b.urgent !== a.urgent) return (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0);
+        return sortDir === 'asc' ? (a.timestamp - b.timestamp) : (b.timestamp - a.timestamp);
+    });
+
+    closedList.sort((a, b) => {
+        const aTs = Number(a.timeFinished || a.timestamp || 0);
+        const bTs = Number(b.timeFinished || b.timestamp || 0);
+        return sortDir === 'asc' ? (aTs - bTs) : (bTs - aTs);
+    });
+
+    const gsBatchBadge = document.getElementById('gsheet-batch-ready-badge');
+    if (gsBatchBadge) gsBatchBadge.textContent = readyList.length;
+
+    if (readyList.length === 0 && closedList.length === 0) {
+        container.innerHTML = `<div class="bg-white border border-dashed border-gray-300 rounded-xl p-10 text-center text-gray-400"><i class="fas fa-table text-3xl mb-2 opacity-50 block"></i><span class="text-xs font-bold uppercase">Tidak ada data Google Sheets pada filter ini</span></div>`;
+        return;
+    }
+
+    let html = '';
+
+    if (readyList.length > 0) {
+        const groupedReady = groupRequestsByDate(readyList);
+        const uniqueReadyDates = [...new Set(readyList.map(r => new Date(r.timestamp).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })))];
+        html += `<div class="flex items-center justify-between px-2 py-1"><span class="text-[11px] font-black text-emerald-700 uppercase tracking-wider flex items-center gap-1.5"><i class="fas fa-check-circle"></i> READY • SIAP DIAMBIL (${readyList.length})</span></div>`;
+        uniqueReadyDates.forEach(dateStr => {
+            const reqsInDate = groupedReady[dateStr] || [];
+            html += `
+            <div class="mb-2 border-2 border-emerald-200 rounded-xl p-2 bg-emerald-50/40 relative">
+                <div class="sticky top-1 z-20 w-max mb-2">
+                    <div class="inline-block px-3 py-1 rounded-lg bg-white font-black text-[10px] uppercase tracking-wider border-2 border-emerald-300 text-emerald-800 shadow-sm">
+                        <i class="fas fa-calendar-day mr-1"></i> ${dateStr}
+                    </div>
+                </div>
+                <div class="flex flex-col gap-2">
+                    ${reqsInDate.map(req => generateGsheetListCardHTML(req, false)).join('')}
+                </div>
+            </div>`;
+        });
+    } else {
+        html += `<div class="bg-emerald-50/50 border border-dashed border-emerald-200 rounded-xl p-4 text-center text-emerald-700 text-xs font-bold uppercase">Semua item READY sudah selesai / diambil</div>`;
+    }
+
+    if (closedList.length > 0) {
+        html += `
+        <div class="mt-3 pt-3 border-t-2 border-dashed border-gray-300">
+            <div class="flex items-center justify-between px-2 py-1 mb-2 flex-wrap gap-2">
+                <span class="text-[11px] font-black text-gray-500 uppercase tracking-wider flex items-center gap-1.5"><i class="fas fa-history"></i> RIWAYAT CLOSED / SUDAH DIAMBIL (${closedList.length})</span>
+                <div class="flex items-center gap-3">
+                    <span class="text-[10px] font-bold text-gray-400">Klik kanan item untuk Undo Closed</span>
+                    <button type="button" onclick="undoAllClosedGsheet()" class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 px-3 py-1 rounded-full text-[10px] font-black uppercase flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <i class="fas fa-undo-alt"></i>
+                        <span>Undo All Closed (${gsheetClosedRequests.length})</span>
+                    </button>
+                </div>
+            </div>
+            <div class="flex flex-col gap-2">
+                ${closedList.map(req => generateGsheetListCardHTML(req, true)).join('')}
+            </div>
+        </div>`;
+    }
+
+    container.innerHTML = html;
+}
+
+async function undoAllClosedGsheet() {
+    const itemsToUndo = [...(gsheetClosedRequests || [])];
+    const totalKeys = Object.keys(completedGsheetSerials || {}).length;
+    if (itemsToUndo.length === 0 && totalKeys === 0) {
+        showMessage('Tidak ada riwayat closed GSheet untuk di-undo.');
+        return;
+    }
+
+    completedGsheetSerials = {};
+    saveLocalCompletedGsheet();
+
+    if (completedGsheetRef) {
+        try {
+            await completedGsheetRef.remove();
+        } catch (e) {
+            console.warn('Gagal menghapus seluruh status selesai GSheet di Firebase:', e);
+        }
+    }
+
+    const datesToClean = new Set();
+    itemsToUndo.forEach(req => {
+        const d = new Date(req.timeFinished || req.timestamp || Date.now()).toISOString().split('T')[0];
+        datesToClean.add(d);
+    });
+
+    loadedHistoryData = loadedHistoryData.filter(r => !r || !r.isFromGsheet);
+    Object.keys(cachedHistoryBuckets || {}).forEach(d => {
+        if (Array.isArray(cachedHistoryBuckets[d])) {
+            cachedHistoryBuckets[d] = cachedHistoryBuckets[d].filter(r => !r || !r.isFromGsheet);
+        }
+    });
+    try {
+        const all = JSON.parse(localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY) || '{}') || {};
+        Object.keys(all).forEach(k => {
+            if (Array.isArray(all[k])) {
+                all[k] = all[k].filter(r => !r || !r.isFromGsheet);
+            }
+        });
+        localStorage.setItem(LOCAL_HISTORY_STORAGE_KEY, JSON.stringify(all));
+    } catch (e) {}
+
+    if (dbFs && datesToClean.size > 0) {
+        for (const dateStr of datesToClean) {
+            try {
+                const docRef = dbFs.collection('eks_history_buckets').doc(dateStr);
+                const doc = await docRef.get();
+                if (!doc.exists) continue;
+                const currentTx = Array.isArray(doc.data().transactions) ? doc.data().transactions : [];
+                const nextTx = currentTx.filter(r => !r || !r.isFromGsheet);
+                if (nextTx.length !== currentTx.length) {
+                    await docRef.update({ transactions: nextTx });
+                    if (Array.isArray(cachedHistoryBuckets[dateStr])) {
+                        cachedHistoryBuckets[dateStr] = nextTx;
+                    }
+                }
+            } catch (e) {
+                console.error('Error clearing GSheet history in Firestore:', e);
+            }
+        }
+    }
+
+    rebuildGsheetRequests();
+    if (isHistoryOpen) filterAndRenderHistory();
+    renderData();
+    syncGsheetReadyItems(false);
+    showMessage(`Undo All berhasil! ${Math.max(itemsToUndo.length, totalKeys)} item GSheet dikembalikan ke READY.`);
 }
 
 // ============================================================================
@@ -1972,6 +2420,7 @@ function handleLogout() {
         isWhPresenceListenerAttached = false;
     }
     currentUser = null;
+    isGsheetPageOpen = false;
     selectedBatchIds.clear();
     batchFinishIds = [];
     currentVisibleReadyIds = [];
@@ -1980,6 +2429,8 @@ function handleLogout() {
     if (whPresenceInterval) clearInterval(whPresenceInterval);
     if (window.whCheckInterval) clearInterval(window.whCheckInterval);
     if (gsheetPollInterval) clearInterval(gsheetPollInterval);
+    document.getElementById('dashboard-gsheet')?.classList.add('hidden');
+    document.getElementById('main-queue-toolbar')?.classList.remove('hidden');
     document.getElementById('login-page').classList.remove('hidden');
     document.getElementById('main-app').classList.add('hidden');
 }
@@ -1994,13 +2445,19 @@ function toggleLeaderView() {
 }
 
 function showApp() {
+    isGsheetPageOpen = false;
     document.getElementById('login-page').classList.add('hidden');
     document.getElementById('main-app').classList.remove('hidden');
+    document.getElementById('dashboard-gsheet')?.classList.add('hidden');
+    document.getElementById('main-queue-toolbar')?.classList.remove('hidden');
     document.getElementById('lbl-role').textContent = currentUser.role === 'leader' ? 'LINE' : 'WAREHOUSE';
     document.getElementById('hdr-name').textContent = currentUser.name;
     document.getElementById('hdr-shift').textContent = currentUser.shift !== '-' ? 'SHIFT ' + currentUser.shift : 'GUDANG';
     if (currentUser.shift === '-') document.getElementById('hdr-shift').classList.add('hidden');
     else document.getElementById('hdr-shift').classList.remove('hidden');
+
+    const gsLineEl = document.getElementById('gsheet-filter-line');
+    if (gsLineEl) gsLineEl.value = currentUser.role === 'leader' ? currentUser.line : 'ALL';
 
     if (currentUser.role === 'leader') {
         document.getElementById('dashboard-leader').classList.remove('hidden');
@@ -2041,6 +2498,8 @@ function showApp() {
     if (gsheetPollInterval) clearInterval(gsheetPollInterval);
     gsheetPollInterval = setInterval(() => syncGsheetReadyItems(false), 10000);
 
+    rebuildGsheetClosedRequests();
+    updateGsheetPageBadges();
     renderData();
 }
 
@@ -2905,8 +3364,10 @@ function generateCardHTML_Leader(req) {
         displayTypeMarker = types.join(', ');
     }
 
+    const animClass = getPendingCardAnimClass(req.id);
+
     return `
-    <div onclick="showDetailModal('${req.id}')" oncontextmenu="handleRightClick(event, '${req.id}')" class="cursor-pointer rounded-lg shadow-sm border ${bgClass} p-2.5 flex flex-row items-stretch gap-3 hover:shadow-md hover:border-blue-300 relative min-h-[75px]">
+    <div data-req-id="${req.id}" onclick="showDetailModal('${req.id}')" oncontextmenu="handleRightClick(event, '${req.id}')" class="kanban-card ${animClass} cursor-pointer rounded-lg shadow-sm border ${bgClass} p-2.5 flex flex-row items-stretch gap-3 hover:shadow-md hover:border-blue-300 relative min-h-[75px]">
         ${isUrgent ? '<div class="absolute top-0 left-0 bg-red-500 text-white text-[8px] font-bold px-2 py-0.5 rounded-br-lg rounded-tl-lg blink-urgent uppercase z-10">URGENT</div>' : ''}
         ${badgeHtml}
         <div class="flex-1 flex items-center pr-2 ${isUrgent ? 'pt-3' : ''}">
@@ -2955,8 +3416,10 @@ function generateCardHTML_Compact(req, actionBtnHTML, progressHTML, timerHTML) {
 
     const totalQty = req.type === 'ALL' ? item.qty : item.markers.reduce((sum, m) => sum + Number(m.qty), 0);
 
+    const animClass = getPendingCardAnimClass(req.id);
+
     return `
-    <div onclick="showDetailModal('${req.id}')" oncontextmenu="handleRightClick(event, '${req.id}')" class="cursor-pointer flex items-stretch gap-1 p-1.5 ${bgClass} rounded-lg shadow-sm hover:shadow relative min-h-[60px]">
+    <div data-req-id="${req.id}" onclick="showDetailModal('${req.id}')" oncontextmenu="handleRightClick(event, '${req.id}')" class="kanban-card ${animClass} cursor-pointer flex items-stretch gap-1 p-1.5 ${bgClass} rounded-lg shadow-sm hover:shadow relative min-h-[60px]">
         ${req.urgent ? '<div class="absolute left-0 top-0 bottom-0 w-1 bg-red-500 rounded-l-lg blink-urgent z-10"></div>' : ''}
         ${unreadCount > 0 ? `<div class="absolute -top-2 -right-2 bg-red-500 text-white text-[9px] font-black w-5 h-5 flex items-center justify-center rounded-full z-20">${unreadCount}</div>` : ''}
         <div class="w-16 text-center border-r border-white/60 pr-1 shrink-0 flex flex-col items-center justify-center ${req.urgent ? 'pl-2' : ''}">
@@ -2997,11 +3460,15 @@ function isRequestClosableReady(req) {
     return !!(req && (req.status === STATUS_READY || req.status === STATUS_PICKED_UP));
 }
 
+function getBatchSourceRequests() {
+    return isGsheetPageOpen ? gsheetReadyRequests : getAllActiveRequests();
+}
+
 function getBatchModalFilteredRequests() {
-    const allReady = getAllActiveRequests().filter(isRequestClosableReady);
+    const allReady = getBatchSourceRequests().filter(isRequestClosableReady);
     const searchVal = (document.getElementById('batch-modal-search')?.value || '').trim().toLowerCase();
     const lineFilter = document.getElementById('batch-modal-line')?.value || 'ALL';
-    const sortDateDir = document.getElementById('sort-date')?.value || 'asc';
+    const sortDateDir = document.getElementById(isGsheetPageOpen ? 'gsheet-sort-date' : 'sort-date')?.value || 'asc';
 
     const filtered = allReady.filter(req => {
         const matchLine = lineFilter === 'ALL' ? true : req.items.some(i => i.line === lineFilter);
@@ -3022,7 +3489,7 @@ function getBatchModalFilteredRequests() {
 }
 
 function updateBatchToolbarUI() {
-    const activeClosableSet = new Set(getAllActiveRequests().filter(isRequestClosableReady).map(r => r.id));
+    const activeClosableSet = new Set(getBatchSourceRequests().filter(isRequestClosableReady).map(r => r.id));
     selectedBatchIds.forEach(id => {
         if (!activeClosableSet.has(id)) selectedBatchIds.delete(id);
     });
@@ -3030,6 +3497,11 @@ function updateBatchToolbarUI() {
     const badgeEl = document.getElementById('batch-ready-badge');
     if (badgeEl) {
         badgeEl.textContent = currentVisibleReadyIds.length;
+    }
+
+    const gsBatchBadge = document.getElementById('gsheet-batch-ready-badge');
+    if (gsBatchBadge) {
+        gsBatchBadge.textContent = filterGsheetListItems(gsheetReadyRequests).length;
     }
 
     const modalEl = document.getElementById('modal-batch-close');
@@ -3072,7 +3544,9 @@ function renderBatchCloseModalList() {
     if (!listEl) return;
 
     const filteredReady = getBatchModalFilteredRequests();
-    currentVisibleReadyIds = filteredReady.map(r => r.id);
+    if (!isGsheetPageOpen) {
+        currentVisibleReadyIds = filteredReady.map(r => r.id);
+    }
     updateBatchModalControls(filteredReady);
 
     if (filteredReady.length === 0) {
@@ -3113,8 +3587,8 @@ function renderBatchCloseModalList() {
 }
 
 function openBatchCloseModal() {
-    const mainLine = document.getElementById('filter-line')?.value || 'ALL';
-    const mainSearch = document.getElementById('search-input')?.value || '';
+    const mainLine = document.getElementById(isGsheetPageOpen ? 'gsheet-filter-line' : 'filter-line')?.value || 'ALL';
+    const mainSearch = document.getElementById(isGsheetPageOpen ? 'gsheet-search-input' : 'search-input')?.value || '';
     const modalLineEl = document.getElementById('batch-modal-line');
     const modalSearchEl = document.getElementById('batch-modal-search');
     const pickerInput = document.getElementById('batch-picker-name-input');
@@ -3160,7 +3634,7 @@ function toggleSelectAllReady() {
 
 function submitBatchCloseModal() {
     const activeClosableMap = new Map(
-        getAllActiveRequests()
+        getBatchSourceRequests()
             .filter(isRequestClosableReady)
             .map(r => [r.id, r])
     );
@@ -3183,6 +3657,89 @@ function submitBatchCloseModal() {
 
     submitFinishWithPicker();
     closeModal('modal-batch-close');
+}
+
+let lastRenderedCardStates = new Map();
+let pendingCardAnimations = new Map();
+let hasCompletedInitialMainRender = false;
+
+function getPendingCardAnimClass(reqId) {
+    return pendingCardAnimations.get(reqId) || '';
+}
+
+function captureMainDashboardCardRects() {
+    const rects = new Map();
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return rects;
+    const rootId = (currentUser && currentUser.role === 'leader') ? 'dashboard-leader' : 'dashboard-warehouse';
+    const rootEl = document.getElementById(rootId);
+    if (!rootEl || (rootEl.classList && rootEl.classList.contains('hidden'))) return rects;
+    const cards = typeof rootEl.querySelectorAll === 'function' ? rootEl.querySelectorAll('[data-req-id]') : [];
+    cards.forEach(el => {
+        const id = el.getAttribute && el.getAttribute('data-req-id');
+        if (!id || typeof el.getBoundingClientRect !== 'function') return;
+        const r = el.getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+            rects.set(id, { left: r.left, top: r.top });
+        }
+    });
+    return rects;
+}
+
+function playMainDashboardFlipTransitions(prevRects, transitionedIds) {
+    if (!prevRects || prevRects.size === 0) return;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        try {
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        } catch (e) {}
+    }
+    const rootId = (currentUser && currentUser.role === 'leader') ? 'dashboard-leader' : 'dashboard-warehouse';
+    const rootEl = document.getElementById(rootId);
+    if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+
+    const cards = rootEl.querySelectorAll('[data-req-id]');
+    const toAnimate = [];
+
+    cards.forEach(el => {
+        const id = el.getAttribute && el.getAttribute('data-req-id');
+        if (!id || !prevRects.has(id) || typeof el.getBoundingClientRect !== 'function') return;
+        const prev = prevRects.get(id);
+        const next = el.getBoundingClientRect();
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        const movedSignificantly = Math.abs(dx) > 2 || Math.abs(dy) > 2;
+        if (!movedSignificantly && !transitionedIds.has(id)) return;
+
+        toAnimate.push({ el, dx, dy, isStatusChange: transitionedIds.has(id) });
+    });
+
+    if (toAnimate.length === 0) return;
+
+    toAnimate.forEach(({ el, dx, dy, isStatusChange }) => {
+        el.style.transition = 'none';
+        const scale = isStatusChange ? 0.97 : 1;
+        el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+        if (isStatusChange) el.style.opacity = '0.82';
+    });
+
+    const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+    raf(() => {
+        toAnimate.forEach(({ el, isStatusChange }) => {
+            if (typeof el.getBoundingClientRect === 'function') el.getBoundingClientRect();
+            const dur = isStatusChange ? 420 : 280;
+            el.style.transition = `transform ${dur}ms cubic-bezier(0.16, 1, 0.3, 1), opacity 280ms ease-out`;
+            el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            el.style.opacity = '1';
+        });
+        setTimeout(() => {
+            toAnimate.forEach(({ el }) => {
+                if (el && el.style) {
+                    el.style.transition = '';
+                    el.style.transform = '';
+                    el.style.opacity = '';
+                }
+            });
+        }, 480);
+    });
 }
 
 function renderData() {
@@ -3211,6 +3768,31 @@ function renderData() {
 
     currentVisibleReadyIds = filteredReqs.filter(isRequestClosableReady).map(r => r.id);
 
+    const prevRects = !isGsheetPageOpen ? captureMainDashboardCardRects() : new Map();
+    const transitionedIds = new Set();
+    pendingCardAnimations = new Map();
+
+    if (hasCompletedInitialMainRender) {
+        filteredReqs.forEach(req => {
+            const prev = lastRenderedCardStates.get(req.id);
+            if (!prev) {
+                pendingCardAnimations.set(req.id, 'card-anim-enter');
+            } else if (prev.status !== req.status) {
+                transitionedIds.add(req.id);
+                if (req.status === STATUS_READY || req.status === STATUS_PICKED_UP) {
+                    pendingCardAnimations.set(req.id, 'card-anim-ready');
+                } else if (req.status === STATUS_PROCESSING) {
+                    pendingCardAnimations.set(req.id, 'card-anim-processing');
+                } else {
+                    pendingCardAnimations.set(req.id, 'card-anim-enter');
+                }
+            } else if (req.status === STATUS_PROCESSING && prev.step !== req.step) {
+                transitionedIds.add(req.id);
+                pendingCardAnimations.set(req.id, 'card-anim-step');
+            }
+        });
+    }
+
     if (currentUser.role === 'leader') {
         if (isLeaderGridView) {
             document.getElementById('leader-list-view').classList.add('hidden');
@@ -3225,6 +3807,22 @@ function renderData() {
         renderSupplyDashboard(filteredReqs);
     }
 
+    if (!isGsheetPageOpen && hasCompletedInitialMainRender) {
+        playMainDashboardFlipTransitions(prevRects, transitionedIds);
+    }
+
+    const nextStates = new Map();
+    activeReqs.forEach(req => {
+        nextStates.set(req.id, { status: req.status, step: req.step || 0 });
+    });
+    lastRenderedCardStates = nextStates;
+    hasCompletedInitialMainRender = true;
+    pendingCardAnimations = new Map();
+
+    updateGsheetPageBadges();
+    if (isGsheetPageOpen) {
+        renderGsheetPage();
+    }
     updateBatchToolbarUI();
 }
 
@@ -3608,9 +4206,24 @@ function submitFinishWithPicker() {
                 finishedBy: gsReq.supplierBy || '-'
             };
             const completionPayload = {
+                id: gsReq.id,
+                displayId: gsReq.displayId,
                 serialWO: gsReq.gsheetSerial,
+                gsheetSafeKey: gsReq.gsheetSafeKey,
+                gsheetLegacySafeKey: gsReq.gsheetLegacySafeKey,
                 assy: gsReq.items[0].assy,
+                wp: gsReq.items[0].wp || '-',
+                qty: gsReq.items[0].qty || 0,
+                lot: gsReq.items[0].lot || '',
+                line: gsReq.items[0].line || 'Line Crimping',
+                rawLine: gsReq.rawLine || '',
+                typeMarker: gsReq.items[0].typeMarker || 'Wire',
                 noBox: gsReq.noBox || '-',
+                tglPrintLabel: gsReq.tglPrintLabel || '-',
+                tglPrintTs: gsReq.tglPrintTs || finishedAt,
+                hasTglPrint: !!gsReq.hasTglPrint,
+                markerPP: gsReq.markerPP || '',
+                colLetters: gsReq.colLetters || null,
                 pickedBy: pName,
                 supplierBy: gsReq.supplierBy || '-',
                 timeFinished: finishedAt
@@ -3735,6 +4348,7 @@ function executeCancel() {
 window.copyMarkersToClipboard = function(reqId, itemIdx) {
     let req = (db.requests || []).find(r => r.id === reqId);
     if (!req) req = gsheetReadyRequests.find(r => r.id === reqId);
+    if (!req) req = gsheetClosedRequests.find(r => r.id === reqId);
     if (!req) req = loadedHistoryData.find(r => r.id === reqId);
     if (!req) return;
     const item = req.items[itemIdx];
@@ -3894,6 +4508,8 @@ function findHistoryRecord(id, timeFinished) {
     const targetTs = Number(timeFinished || 0);
     let found = loadedHistoryData.find(r => r.id === id && (!targetTs || Number(r.timeFinished || r.timestamp || 0) === targetTs));
     if (!found) found = loadedHistoryData.find(r => r.id === id);
+    if (!found) found = gsheetClosedRequests.find(r => r.id === id && (!targetTs || Number(r.timeFinished || r.timestamp || 0) === targetTs));
+    if (!found) found = gsheetClosedRequests.find(r => r.id === id);
     return found || null;
 }
 
@@ -4032,7 +4648,13 @@ async function undoClosedFromHistory(id, timeFinished) {
         toggleHistory();
     }
 
-    renderData();
+    if (isGsheet) {
+        toggleGsheetPage(true);
+    } else if (isGsheetPageOpen) {
+        toggleGsheetPage(false);
+    } else {
+        renderData();
+    }
     await removeHistoryFromFirestore(targetReq);
 
     if (isGsheet && !gsheetReadyRequests.some(r => r.id === targetReq.id)) {
@@ -4040,7 +4662,7 @@ async function undoClosedFromHistory(id, timeFinished) {
     }
 
     const label = targetReq.displayId || (targetReq.items && targetReq.items[0] ? targetReq.items[0].assy : targetReq.id);
-    showMessage(`Undo Closed berhasil! ${label} dikembalikan ke Active Queue.`);
+    showMessage(`Undo Closed berhasil! ${label} dikembalikan ke ${isGsheet ? 'GSheet Ready' : 'Active Queue'}.`);
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -4140,6 +4762,7 @@ window.toggleRequestUrgent = function(reqId) {
 function showDetailModal(id) {
     let req = db.requests.find(r => r.id === id);
     if (!req) req = gsheetReadyRequests.find(r => r.id === id);
+    if (!req) req = gsheetClosedRequests.find(r => r.id === id);
     if (!req) req = loadedHistoryData.find(r => r.id === id);
     if (!req) return;
     currentDetailReqId = req.id;
@@ -4283,7 +4906,7 @@ function showDetailModal(id) {
                 <div>
                     <div class="flex items-center gap-2">
                         <h2 class="text-3xl font-display font-black ${req.isFromGsheet ? 'text-emerald-700' : 'text-brand-blue'} leading-none">${req.displayId || req.queueNum}</h2>
-                        ${req.isFromGsheet ? '<span class="px-2 py-1 rounded-full bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider shadow-sm"><i class="fas fa-table mr-1"></i>GSHEET READY</span>' : ''}
+                        ${req.isFromGsheet ? (req.status === STATUS_FINISHED ? '<span class="px-2 py-1 rounded-full bg-gray-500 text-white text-[9px] font-black uppercase tracking-wider shadow-sm"><i class="fas fa-table mr-1"></i>GSHEET CLOSED</span>' : '<span class="px-2 py-1 rounded-full bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider shadow-sm"><i class="fas fa-table mr-1"></i>GSHEET READY</span>') : ''}
                     </div>
                     ${req.status !== STATUS_FINISHED && currentUser.role === 'leader' ? `
                     <label class="flex items-center cursor-pointer mt-3 group">

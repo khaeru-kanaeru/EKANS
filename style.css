@@ -85,3 +85,114 @@ body {
 .toggle-switch-input:checked + .toggle-switch-bg .toggle-switch-dot {
     transform: translateX(100%);
 }
+
+/* Smooth Status Transition Effects for Main Dashboard Cards */
+.kanban-card {
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, background-color 320ms ease, border-color 320ms ease, opacity 240ms ease;
+    will-change: transform, opacity;
+}
+
+@keyframes cardEnterSmooth {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0) scale(0.985);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes cardToProcessingGlow {
+    0% {
+        box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.45), 0 8px 20px -4px rgba(59, 130, 246, 0.25);
+    }
+    45% {
+        box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.18), 0 10px 24px -6px rgba(59, 130, 246, 0.22);
+    }
+    100% {
+        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+}
+
+@keyframes cardToReadyGlow {
+    0% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55), 0 10px 26px -4px rgba(13, 148, 136, 0.32);
+    }
+    40% {
+        box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.22), 0 12px 28px -6px rgba(13, 148, 136, 0.28);
+    }
+    100% {
+        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+}
+
+@keyframes cardStepPulse {
+    0% {
+        transform: scale(0.985);
+        box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22);
+    }
+    55% {
+        transform: scale(1.01);
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+    }
+    100% {
+        transform: scale(1);
+        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+}
+
+@keyframes readySheenSweep {
+    0% {
+        transform: translateX(-110%) skewX(-18deg);
+        opacity: 0;
+    }
+    25% {
+        opacity: 0.7;
+    }
+    100% {
+        transform: translateX(220%) skewX(-18deg);
+        opacity: 0;
+    }
+}
+
+.card-anim-enter {
+    animation: cardEnterSmooth 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.card-anim-processing {
+    animation: cardToProcessingGlow 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.card-anim-ready {
+    animation: cardToReadyGlow 1150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    overflow: hidden;
+}
+
+.card-anim-ready::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+    pointer-events: none;
+    z-index: 15;
+    animation: readySheenSweep 750ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.card-anim-step {
+    animation: cardStepPulse 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kanban-card,
+    .card-anim-enter,
+    .card-anim-processing,
+    .card-anim-ready,
+    .card-anim-ready::after,
+    .card-anim-step {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
